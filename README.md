@@ -1,6 +1,22 @@
 # Nobody
 
 Nobody is a work-in-progress 3D n-body simulation of the Solar System, with a trajectory planner for interplanetary transfers built on top of it.
+I aspire to build a system that could discover gravity assits from first principles.
+
+## Roadmap
+
+- [x] Naive data-oriented varlet-based simulation engine.
+- [x] Basic Raylib renderer.
+- [ ] Seed the simulation with the actual solar system data.
+- [ ] Optimized shader-based redering with SDL3 GPU and Slang.
+- [ ] Corrections, many of them.
+- [ ] Hierarchical timesteps.
+- [ ] Better integration methods.
+- [ ] Saving Solar System evolution as Chebyshev polynomial segments.
+- [ ] Load and run the simulation and visulisation from python.
+- [ ] Neural network in `core` (forward pass).
+- [ ] Evolutionary genetic algorithms in the python frontend.
+- [ ] Implement the learning loop.
 
 ## Scope
 
