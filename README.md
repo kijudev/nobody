@@ -44,3 +44,10 @@ The Solar System spans a huge range of scales, so the simulation has to handle b
 - **Cometary outgassing**, using the Marsden model.
 - **Poynting–Robertson drag**: makes dust spiral inward.
 - **Solar wind pressure**: on dust.
+
+# Sources
+
+- **WHFast** simplectic integrator article: https://arxiv.org/abs/1506.01084
+- **IAS15** adaptive integrator article: https://arxiv.org/abs/1409.4779
+- https://blog.otoro.net/2017/10/29/visual-evolution-strategies/
+- https://openai.com/index/evolution-strategies/
