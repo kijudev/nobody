@@ -55,6 +55,7 @@ Simulation :: struct {
 
 	// Time:
 	time:   f64,
+	iter:   int,
 }
 
 simulation_init :: proc(sim: ^Simulation, capacity: int, allocator := context.allocator) {
@@ -238,7 +239,60 @@ simulation_step_verlet :: proc(sim: ^Simulation, dt: f64) {
 	}
 
 	sim.time += dt
+	sim.iter += 1
 }
+
+Simulation_History :: struct {
+	head:          int,
+	time_capacity: int,
+	body_capacity: int,
+	positions:     [][]Vec3,
+	generations:   []int,
+}
+
+simulation_history_init :: proc(
+	history: ^Simulation_History,
+	time_capacity: int,
+	body_capacity: int,
+	allocator := context.allocator,
+) {
+	history.time_capacity = time_capacity
+	history.body_capacity = body_capacity
+
+	history.positions = make([][]Vec3, time_capacity, allocator)
+	history.generations = make([]int, time_capacity, allocator)
+
+	for i in 0 ..< time_capacity {
+		history.positions[i] = make([]Vec3, body_capacity, allocator)
+	}
+}
+
+simulation_history_destroy :: proc(history: ^Simulation_History, allocator := context.allocator) {
+	for i in 0 ..< history.time_capacity {
+		delete(history.positions[i], allocator)
+	}
+
+	delete(history.positions, allocator)
+	delete(history.generations, allocator)
+}
+
+simulation_history_record :: proc(history: ^Simulation_History, sim: ^Simulation) {
+	n := len(sim.labels)
+	idx := history.head
+
+
+	for i in 0 ..< n {
+		history.positions[idx][i] = {sim.pos_x[i], sim.pos_y[i], sim.pos_z[i]}
+	}
+
+	history.head = (history.head + 1) % history.time_capacity
+	history.generations[idx] = sim.iter
+}
+
+// >------------------------------------------------------------------- Renderer
+
+
+// >----------------------------------------------------------------------- Main
 
 main :: proc() {
 	fmt.println("Engine")
