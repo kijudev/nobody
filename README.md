@@ -45,6 +45,10 @@ The Solar System spans a huge range of scales, so the simulation has to handle b
 - **Poynting–Robertson drag**: makes dust spiral inward.
 - **Solar wind pressure**: on dust.
 
+# APIs
+
+- **NASA / JPL Horizons API:** https://ssd-api.jpl.nasa.gov/doc/horizons.html
+
 # Sources
 
 - **WHFast** simplectic integrator article: https://arxiv.org/abs/1506.01084

@@ -6,6 +6,12 @@ import "core:mem"
 
 // >------------------------------------------------------------------ Constants
 
+AU :: 149597870.7
+DAY :: 86400.0
+YEAR :: 365.25 * DAY
+EPS2 :: 1e-10
+N :: 10
+
 GM_SUN :: 132712440041.279419
 GM_MERCURY :: 22031.868551
 GM_VENUS :: 324858.592
@@ -17,13 +23,19 @@ GM_SATURN :: 37940584.8418
 GM_URANUS :: 5794556.4
 GM_NEPTUNE :: 6836527.10058
 
-AU :: 149597870.7
-DAY :: 86400.0
-YEAR :: 365.25 * DAY
-
-EPS2 :: 1e-10
+DIST_MERCURY :: 0.387098 * AU
+DIST_VENUS :: 0.723332 * AU
+DIST_EARTH :: 1.0 * AU
+DIST_MOON :: 0.00257 * AU
+DIST_MARS :: 1.523679 * AU
+DIST_JUPITER :: 5.20260 * AU
+DIST_SATURN :: 9.5549 * AU
+DIST_URANUS :: 19.2184 * AU
+DIST_NEPTUNE :: 30.07 * AU
 
 // >----------------------------------------------------------------- Simulation
+
+Vec3 :: [3]f64
 
 Simulation :: struct {
 	// Simulation:
@@ -79,6 +91,95 @@ simulation_destroy :: proc(sim: ^Simulation, allocator := context.allocator) {
 	delete(sim.gm, allocator)
 
 	delete(sim.labels, allocator)
+}
+
+simulation_set_circular_orbit :: proc(
+	sim: ^Simulation,
+	body: int,
+	center: int,
+	r: f64,
+	angle: f64,
+) {
+	gm := sim.gm[body] + sim.gm[center]
+
+	vel := math.sqrt(gm / r)
+	cos := math.cos(angle)
+	sin := math.sin(angle)
+
+	sim.pos_x[body] = sim.pos_x[center] + (r * cos)
+	sim.pos_y[body] = sim.pos_y[center] + (r * sin)
+	sim.pos_z[body] = sim.pos_z[center]
+
+	sim.vel_x[body] = sim.vel_x[center] - (vel * sin)
+	sim.vel_y[body] = sim.vel_y[center] + (vel * cos)
+	sim.vel_z[body] = sim.vel_z[center]
+}
+
+simulation_init_solar_system :: proc(sim: ^Simulation) {
+	n := N
+
+	sim.labels[0] = "Sun"
+	sim.labels[1] = "Mercury"
+	sim.labels[2] = "Venus"
+	sim.labels[3] = "Earth"
+	sim.labels[4] = "Moon"
+	sim.labels[5] = "Mars"
+	sim.labels[6] = "Jupiter"
+	sim.labels[7] = "Saturn"
+	sim.labels[8] = "Uranus"
+	sim.labels[9] = "Neptune"
+
+	simulation_set_circular_orbit(sim, 1, 0, DIST_MERCURY, 0.0)
+	simulation_set_circular_orbit(sim, 2, 0, DIST_VENUS, 0.0)
+	simulation_set_circular_orbit(sim, 3, 0, DIST_EARTH, 0.0)
+	simulation_set_circular_orbit(sim, 4, 3, DIST_MOON, 0.0)
+	simulation_set_circular_orbit(sim, 5, 0, DIST_MARS, 0.0)
+	simulation_set_circular_orbit(sim, 6, 0, DIST_JUPITER, 0.0)
+	simulation_set_circular_orbit(sim, 7, 0, DIST_SATURN, 0.0)
+	simulation_set_circular_orbit(sim, 8, 0, DIST_URANUS, 0.0)
+	simulation_set_circular_orbit(sim, 9, 0, DIST_NEPTUNE, 0.0)
+
+	// Move the whole solar system to the barycentric frame of reference:
+
+	total_gm :=
+		GM_SUN +
+		GM_MERCURY +
+		GM_VENUS +
+		GM_EARTH +
+		GM_MOON +
+		GM_MARS +
+		GM_JUPITER +
+		GM_SATURN +
+		GM_URANUS +
+		GM_NEPTUNE
+
+	com: Vec3
+	mom: Vec3
+
+	for i in 0 ..< n {
+		com.x += sim.pos_x[i] * sim.gm[i]
+		com.y += sim.pos_y[i] * sim.gm[i]
+		com.z += sim.pos_z[i] * sim.gm[i]
+
+		mom.x += sim.vel_x[i] * sim.gm[i]
+		mom.y += sim.vel_y[i] * sim.gm[i]
+		mom.z += sim.vel_z[i] * sim.gm[i]
+	}
+
+	com /= total_gm
+	mom /= total_gm
+
+	for i in 0 ..< n {
+		sim.pos_x[i] -= com.x
+		sim.pos_y[i] -= com.y
+		sim.pos_z[i] -= com.z
+
+		sim.vel_x[i] -= mom.x
+		sim.vel_y[i] -= mom.y
+		sim.vel_z[i] -= mom.z
+	}
+
+	simulation_compute_acc(sim)
 }
 
 simulation_compute_acc :: proc(sim: ^Simulation) {
