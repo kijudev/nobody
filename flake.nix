@@ -20,6 +20,7 @@
         let
           runtimeLibs = with pkgs; [
             sdl3
+            raylib
             vulkan-loader
             libGL
             wayland
@@ -46,6 +47,7 @@
                 clang
                 shader-slang
                 sdl3
+                raylib
                 vulkan-tools
                 vulkan-validation-layers
 
@@ -56,7 +58,10 @@
               ++ [ python ];
 
             LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath runtimeLibs;
-            LIBRARY_PATH = pkgs.lib.makeLibraryPath [ pkgs.sdl3 ];
+            LIBRARY_PATH = pkgs.lib.makeLibraryPath [
+              pkgs.sdl3
+              pkgs.raylib
+            ];
             VK_LAYER_PATH = "${pkgs.vulkan-validation-layers}/share/vulkan/explicit_layer.d";
           };
         }

@@ -3,6 +3,8 @@ package engine
 import "core:fmt"
 import "core:math"
 import "core:mem"
+import "core:strings"
+import rl "vendor:raylib"
 
 // >------------------------------------------------------------------ Constants
 
@@ -129,6 +131,17 @@ simulation_init_solar_system :: proc(sim: ^Simulation) {
 	sim.labels[7] = "Saturn"
 	sim.labels[8] = "Uranus"
 	sim.labels[9] = "Neptune"
+
+	sim.gm[0] = GM_SUN
+	sim.gm[1] = GM_MERCURY
+	sim.gm[2] = GM_VENUS
+	sim.gm[3] = GM_EARTH
+	sim.gm[4] = GM_MOON
+	sim.gm[5] = GM_MARS
+	sim.gm[6] = GM_JUPITER
+	sim.gm[7] = GM_SATURN
+	sim.gm[8] = GM_URANUS
+	sim.gm[9] = GM_NEPTUNE
 
 	simulation_set_circular_orbit(sim, 1, 0, DIST_MERCURY, 0.0)
 	simulation_set_circular_orbit(sim, 2, 0, DIST_VENUS, 0.0)
@@ -280,7 +293,6 @@ simulation_history_record :: proc(history: ^Simulation_History, sim: ^Simulation
 	n := len(sim.labels)
 	idx := history.head
 
-
 	for i in 0 ..< n {
 		history.positions[idx][i] = {sim.pos_x[i], sim.pos_y[i], sim.pos_z[i]}
 	}
@@ -291,9 +303,222 @@ simulation_history_record :: proc(history: ^Simulation_History, sim: ^Simulation
 
 // >------------------------------------------------------------------- Renderer
 
+RENDER_SCALE :: 1.0 / AU
+RENDER_WINDOW_WIDTH :: 1280
+RENDER_WINDOW_HEIGHT :: 720
+RENDER_TARGET_FPS :: 60
+
+CAMERA_FOVY :: 45.0
+CAMERA_DISTANCE :: 4.0
+CAMERA_MIN_DISTANCE :: 0.01
+CAMERA_MAX_DISTANCE :: 200.0
+CAMERA_ORBIT_SPEED :: 0.005
+CAMERA_ZOOM_FACTOR :: 0.9
+CAMERA_MAX_PITCH :: 1.55
+
+RENDER_BACKGROUND_COLOR :: rl.Color{10, 10, 10, 255}
+RENDER_GRID_COLOR :: rl.Color{255, 255, 255, 12}
+RENDER_GRID_SLICES :: 64
+RENDER_GRID_SPACING :: 1.0
+RENDER_TEXT_COLOR :: rl.Color{200, 200, 200, 255}
+RENDER_TEXT_DIM_COLOR :: rl.Color{110, 110, 110, 255}
+RENDER_TRAIL_ALPHA :: 0.5
+RENDER_LABEL_SIZE :: 12
+RENDER_HUD_SIZE :: 16
+RENDER_SPHERE_RINGS :: 48
+RENDER_SPHERE_SLICES :: 48
+
+RENDER_BODY_RADII :: [N]f32{0.10, 0.015, 0.025, 0.025, 0.006, 0.018, 0.08, 0.07, 0.05, 0.05}
+RENDER_BODY_COLORS :: [N]rl.Color {
+	rl.YELLOW,
+	rl.GRAY,
+	rl.BEIGE,
+	rl.SKYBLUE,
+	rl.LIGHTGRAY,
+	rl.RED,
+	rl.ORANGE,
+	rl.GOLD,
+	rl.SKYBLUE,
+	rl.BLUE,
+}
+
+Renderer :: struct {
+	camera:   rl.Camera3D,
+	yaw:      f32,
+	pitch:    f32,
+	distance: f32,
+	follow:   int,
+}
+
+to_render_space :: proc(p: Vec3) -> rl.Vector3 {
+	return {f32(p.x * RENDER_SCALE), f32(p.z * RENDER_SCALE), f32(-p.y * RENDER_SCALE)}
+}
+
+body_render_pos :: proc(sim: ^Simulation, i: int) -> rl.Vector3 {
+	return to_render_space({sim.pos_x[i], sim.pos_y[i], sim.pos_z[i]})
+}
+
+renderer_update_camera :: proc(r: ^Renderer, sim: ^Simulation) {
+	if rl.IsMouseButtonDown(.LEFT) || rl.IsMouseButtonDown(.RIGHT) {
+		delta := rl.GetMouseDelta()
+		r.yaw -= delta.x * CAMERA_ORBIT_SPEED
+		r.pitch = clamp(
+			r.pitch + delta.y * CAMERA_ORBIT_SPEED,
+			-CAMERA_MAX_PITCH,
+			CAMERA_MAX_PITCH,
+		)
+	}
+
+	r.distance *= math.pow(f32(CAMERA_ZOOM_FACTOR), rl.GetMouseWheelMove())
+	r.distance = clamp(r.distance, CAMERA_MIN_DISTANCE, CAMERA_MAX_DISTANCE)
+
+	n := len(sim.labels)
+	if rl.IsKeyPressed(.LEFT_BRACKET) do r.follow = (r.follow + n - 1) % n
+	if rl.IsKeyPressed(.RIGHT_BRACKET) do r.follow = (r.follow + 1) % n
+
+	offset := rl.Vector3 {
+		math.cos(r.pitch) * math.sin(r.yaw),
+		math.sin(r.pitch),
+		math.cos(r.pitch) * math.cos(r.yaw),
+	}
+
+	r.camera.target = body_render_pos(sim, r.follow)
+	r.camera.position = r.camera.target + offset * r.distance
+}
+
+// Draws a flat grid on the ecliptic plane, like rl.DrawGrid but with a custom color.
+renderer_draw_grid :: proc() {
+	half := f32(RENDER_GRID_SLICES / 2) * RENDER_GRID_SPACING
+
+	for i in 0 ..= RENDER_GRID_SLICES {
+		d := -half + f32(i) * RENDER_GRID_SPACING
+		rl.DrawLine3D({d, 0, -half}, {d, 0, half}, RENDER_GRID_COLOR)
+		rl.DrawLine3D({-half, 0, d}, {half, 0, d}, RENDER_GRID_COLOR)
+	}
+}
+
+renderer_draw :: proc(r: ^Renderer, sim: ^Simulation, history: ^Simulation_History) {
+	n := len(sim.labels)
+	radii := RENDER_BODY_RADII
+	colors := RENDER_BODY_COLORS
+
+	rl.ClearBackground(RENDER_BACKGROUND_COLOR)
+	rl.BeginMode3D(r.camera)
+	renderer_draw_grid()
+
+	for k in 1 ..< history.time_capacity {
+		prev := (history.head + k - 1) % history.time_capacity
+		curr := (history.head + k) % history.time_capacity
+
+		if history.generations[prev] == 0 do continue
+
+		for i in 0 ..< n {
+			a := to_render_space(history.positions[prev][i])
+			b := to_render_space(history.positions[curr][i])
+			rl.DrawLine3D(a, b, rl.ColorAlpha(colors[i], RENDER_TRAIL_ALPHA))
+		}
+	}
+
+	for i in 0 ..< n {
+		rl.DrawSphereEx(
+			body_render_pos(sim, i),
+			radii[i],
+			RENDER_SPHERE_RINGS,
+			RENDER_SPHERE_SLICES,
+			colors[i],
+		)
+	}
+
+	rl.EndMode3D()
+
+	forward := r.camera.target - r.camera.position
+
+	for i in 0 ..< n {
+		p := body_render_pos(sim, i)
+		if rl.Vector3DotProduct(forward, p - r.camera.position) <= 0 do continue
+
+		s := rl.GetWorldToScreen(p, r.camera)
+		label := strings.clone_to_cstring(sim.labels[i], context.temp_allocator)
+		rl.DrawText(label, i32(s.x) + 6, i32(s.y) - 6, RENDER_LABEL_SIZE, RENDER_TEXT_DIM_COLOR)
+	}
+}
+
+renderer_draw_hud :: proc(r: ^Renderer, sim: ^Simulation, steps_per_frame: int, paused: bool) {
+	status := fmt.ctprintf(
+		"%d fps   t = %.2f years   steps/frame = %d   following: %s%s",
+		rl.GetFPS(),
+		sim.time / YEAR,
+		steps_per_frame,
+		sim.labels[r.follow],
+		paused ? "   [PAUSED]" : "",
+	)
+
+	rl.DrawText(status, 10, 10, RENDER_HUD_SIZE, RENDER_TEXT_COLOR)
+	rl.DrawText(
+		"drag: orbit   wheel: zoom   [ ]: switch body   space: pause   +/-: speed",
+		10,
+		rl.GetScreenHeight() - 24,
+		RENDER_HUD_SIZE,
+		RENDER_TEXT_DIM_COLOR,
+	)
+}
 
 // >----------------------------------------------------------------------- Main
 
+DT :: 6.0 * 3600.0
+STEPS_PER_FRAME :: 4
+MAX_STEPS_PER_FRAME :: 4096
+RECORD_EVERY :: 4
+HISTORY_CAPACITY :: 2048
+
 main :: proc() {
-	fmt.println("Engine")
+	sim: Simulation
+	simulation_init(&sim, N)
+	defer simulation_destroy(&sim)
+
+	simulation_init_solar_system(&sim)
+
+	history: Simulation_History
+	simulation_history_init(&history, HISTORY_CAPACITY, N)
+	defer simulation_history_destroy(&history)
+
+	rl.SetConfigFlags({.WINDOW_RESIZABLE, .MSAA_4X_HINT, .VSYNC_HINT})
+	rl.InitWindow(RENDER_WINDOW_WIDTH, RENDER_WINDOW_HEIGHT, "Nobody")
+	defer rl.CloseWindow()
+
+	rl.SetTargetFPS(RENDER_TARGET_FPS)
+
+	renderer := Renderer {
+		camera = {up = {0, 1, 0}, fovy = CAMERA_FOVY, projection = .PERSPECTIVE},
+		yaw = 0.8,
+		pitch = 0.6,
+		distance = CAMERA_DISTANCE,
+	}
+
+	steps_per_frame := STEPS_PER_FRAME
+	paused := false
+
+	for !rl.WindowShouldClose() {
+		if rl.IsKeyPressed(.SPACE) do paused = !paused
+		if rl.IsKeyPressed(.EQUAL) do steps_per_frame = min(steps_per_frame * 2, MAX_STEPS_PER_FRAME)
+		if rl.IsKeyPressed(.MINUS) do steps_per_frame = max(steps_per_frame / 2, 1)
+
+		if !paused {
+			for _ in 0 ..< steps_per_frame {
+				simulation_step_verlet(&sim, DT)
+				if sim.iter % RECORD_EVERY == 0 {
+					simulation_history_record(&history, &sim)
+				}
+			}
+		}
+
+		renderer_update_camera(&renderer, &sim)
+
+		rl.BeginDrawing()
+		renderer_draw(&renderer, &sim, &history)
+		renderer_draw_hud(&renderer, &sim, steps_per_frame, paused)
+		rl.EndDrawing()
+
+		free_all(context.temp_allocator)
+	}
 }
