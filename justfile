@@ -20,8 +20,12 @@ release cmd="solar_system":
 check:
     odin check core/sim {{ flags }} -no-entry-point
     odin check core/render {{ flags }} -no-entry-point
-    for d in cmd/*/; do odin check "$d" {{ flags }}; done
+    for d in $(dirname cmd/*/*.odin | sort -u); do odin check "$d" {{ flags }} || exit 1; done
 
 # Clean build artifacts.
 clean:
     rm -rf build
+
+# Fetch initial states of the largest Solar System bodies from JPL into data/
+fetch *args="":
+    python3 cmd/fetch_bodies/main.py {{ args }}

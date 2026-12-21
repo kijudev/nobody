@@ -8,6 +8,7 @@ I aspire to build a system that could discover gravity assits from first princip
 - [x] Naive data-oriented varlet-based simulation engine.
 - [x] Basic Raylib renderer.
 - [ ] Seed the simulation with the actual solar system data.
+- [ ] Vectorize the hell out of the solver.
 - [ ] Optimized shader-based redering with SDL3 GPU and Slang.
 - [ ] Corrections, many of them.
 - [ ] Hierarchical timesteps.
