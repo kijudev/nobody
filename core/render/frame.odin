@@ -26,6 +26,12 @@ Line_Vertex :: struct {
 	color: Color,
 }
 
+Rect :: struct {
+	pos:   Vec2,
+	size:  Vec2,
+	color: Color,
+}
+
 Text :: struct {
 	pos:   Vec2,
 	size:  f32,
@@ -38,6 +44,7 @@ Frame :: struct {
 	camera:      Camera,
 	spheres:     [dynamic]Sphere,
 	lines:       [dynamic]Line_Vertex,
+	rects:       [dynamic]Rect,
 	texts:       [dynamic]Text,
 }
 
@@ -45,6 +52,7 @@ frame_init :: proc(f: ^Frame, allocator := context.allocator) {
 	f^ = Frame {
 		spheres = make([dynamic]Sphere, allocator),
 		lines   = make([dynamic]Line_Vertex, allocator),
+		rects   = make([dynamic]Rect, allocator),
 		texts   = make([dynamic]Text, allocator),
 	}
 }
@@ -52,28 +60,35 @@ frame_init :: proc(f: ^Frame, allocator := context.allocator) {
 frame_destroy :: proc(f: ^Frame) {
 	delete(f.spheres)
 	delete(f.lines)
+	delete(f.rects)
 	delete(f.texts)
 }
 
 frame_clear :: proc(f: ^Frame) {
 	clear(&f.spheres)
 	clear(&f.lines)
+	clear(&f.rects)
 	clear(&f.texts)
 }
 
-add_sphere :: proc(f: ^Frame, center: Vec3, radius: f32, color: Color) {
+frame_add_sphere :: proc(f: ^Frame, center: Vec3, radius: f32, color: Color) {
 	append(&f.spheres, Sphere{center, radius, color})
 }
 
-add_line :: proc(f: ^Frame, a, b: Vec3, color: Color) {
+frame_add_line :: proc(f: ^Frame, a, b: Vec3, color: Color) {
 	append(&f.lines, Line_Vertex{a, color}, Line_Vertex{b, color})
 }
 
-add_text :: proc(f: ^Frame, pos: Vec2, size: f32, color: Color, text: string) {
+// Screen-space rectangle, drawn after the 3D scene and before text.
+frame_add_rect :: proc(f: ^Frame, pos, size: Vec2, color: Color) {
+	append(&f.rects, Rect{pos, size, color})
+}
+
+frame_add_text :: proc(f: ^Frame, pos: Vec2, size: f32, color: Color, text: string) {
 	append(&f.texts, Text{pos, size, color, text})
 }
 
-view_projection :: proc(c: Camera, aspect: f32) -> matrix[4, 4]f32 {
+camera_view_projection :: proc(c: Camera, aspect: f32) -> matrix[4, 4]f32 {
 	proj := linalg.matrix4_perspective_f32(c.fovy * linalg.RAD_PER_DEG, aspect, c.near, c.far)
 	view := linalg.matrix4_look_at_f32(c.position, c.target, c.up)
 	return proj * view
@@ -93,6 +108,8 @@ Key :: enum u8 {
 	Space,
 	Equal,
 	Minus,
+	Left,
+	Right,
 	Up,
 	Down,
 	Left_Bracket,

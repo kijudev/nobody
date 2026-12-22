@@ -12,11 +12,11 @@ Load_Error :: union {
 @(private = "file")
 Body_File :: struct {
 	epoch_jd_tdb: f64,
-	bodies:       []Body_Info,
+	bodies:       []Body_Record,
 }
 
 @(private = "file")
-Body_Info :: struct {
+Body_Record :: struct {
 	name:        string,
 	kind:        string,
 	gm:          f64,
@@ -56,7 +56,7 @@ simulation_load_from_file :: proc(
 		}
 	}
 
-	slice.stable_sort_by(bodies, proc(a, b: Body_Info) -> bool {
+	slice.stable_sort_by(bodies, proc(a, b: Body_Record) -> bool {
 		return a.gm > 0 && b.gm == 0
 	})
 
@@ -65,12 +65,10 @@ simulation_load_from_file :: proc(
 
 	for entry in bodies {
 		body := Body {
-			label  = entry.name,
-			kind   = parse_kind(entry.kind),
-			gm     = entry.gm,
-			radius = entry.radius,
-			pos    = entry.pos,
-			vel    = entry.vel,
+			info = {label = entry.name, kind = parse_kind(entry.kind), radius = entry.radius},
+			gm = entry.gm,
+			pos = entry.pos,
+			vel = entry.vel,
 		}
 		add_body(sim, body, allocator)
 	}

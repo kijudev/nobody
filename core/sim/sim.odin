@@ -25,14 +25,19 @@ Body_Kind :: enum u8 {
 	Small_Body,
 }
 
-// Description of a single body, used to add it to the simulation.
-Body :: struct {
+// Static description of a body. Not touched by the integrator.
+Body_Info :: struct {
 	label:  string,
 	kind:   Body_Kind,
-	gm:     f64,
 	radius: f64,
-	pos:    Vec3,
-	vel:    Vec3,
+}
+
+// Full description of a single body, used to add it to the simulation.
+Body :: struct {
+	using info: Body_Info,
+	gm:         f64,
+	pos:        Vec3,
+	vel:        Vec3,
 }
 
 Simulation :: struct {
@@ -54,11 +59,7 @@ Simulation :: struct {
 	// Bodies from `massive` onwards have no GM and do not attract others.
 	massive: int,
 
-
-	// Utils:
-	label:   []string,
-	radius:  []f64,
-	kind:    []Body_Kind,
+	info:    []Body_Info,
 
 	// Time:
 	epoch:   f64, // Julian Date (TDB) at which time = 0, see julian_date.
@@ -81,13 +82,11 @@ init :: proc(sim: ^Simulation, capacity: int, allocator := context.allocator) {
 
 	sim.gm = make([]f64, capacity, allocator)
 
-	sim.label = make([]string, capacity, allocator)
-	sim.radius = make([]f64, capacity, allocator)
-	sim.kind = make([]Body_Kind, capacity, allocator)
+	sim.info = make([]Body_Info, capacity, allocator)
 }
 
 destroy :: proc(sim: ^Simulation, allocator := context.allocator) {
-	for label in sim.label[:sim.count] do delete(label, allocator)
+	for info in sim.info[:sim.count] do delete(info.label, allocator)
 
 	delete(sim.pos_x, allocator)
 	delete(sim.pos_y, allocator)
@@ -103,9 +102,7 @@ destroy :: proc(sim: ^Simulation, allocator := context.allocator) {
 
 	delete(sim.gm, allocator)
 
-	delete(sim.label, allocator)
-	delete(sim.radius, allocator)
-	delete(sim.kind, allocator)
+	delete(sim.info, allocator)
 }
 
 // Adds a body and returns its index. Massive bodies must be added before
@@ -121,14 +118,21 @@ add_body :: proc(sim: ^Simulation, body: Body, allocator := context.allocator) -
 	sim.pos_x[i], sim.pos_y[i], sim.pos_z[i] = body.pos.x, body.pos.y, body.pos.z
 	sim.vel_x[i], sim.vel_y[i], sim.vel_z[i] = body.vel.x, body.vel.y, body.vel.z
 	sim.gm[i] = body.gm
-	sim.radius[i] = body.radius
-	sim.kind[i] = body.kind
-	sim.label[i] = strings.clone(body.label, allocator)
+	sim.info[i] = body.info
+	sim.info[i].label = strings.clone(body.label, allocator)
 
 	return i
 }
 
-set_circular_orbit :: proc(sim: ^Simulation, body: int, center: int, r: f64, angle: f64) {
+body_pos :: proc(sim: ^Simulation, i: int) -> Vec3 {
+	return {sim.pos_x[i], sim.pos_y[i], sim.pos_z[i]}
+}
+
+body_vel :: proc(sim: ^Simulation, i: int) -> Vec3 {
+	return {sim.vel_x[i], sim.vel_y[i], sim.vel_z[i]}
+}
+
+set_circular_orbit :: proc(sim: ^Simulation, body, center: int, r: f64, angle: f64) {
 	gm := sim.gm[body] + sim.gm[center]
 
 	vel := math.sqrt(gm / r)

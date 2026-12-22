@@ -37,6 +37,8 @@ RAYLIB_KEYS := [Key]rl.KeyboardKey {
 	.Space         = .SPACE,
 	.Equal         = .EQUAL,
 	.Minus         = .MINUS,
+	.Left          = .LEFT,
+	.Right         = .RIGHT,
 	.Up            = .UP,
 	.Down          = .DOWN,
 	.Left_Bracket  = .LEFT_BRACKET,
@@ -48,7 +50,7 @@ RAYLIB_MOUSE_BUTTONS := [Mouse_Button]rl.MouseButton {
 	.Right = .RIGHT,
 }
 
-poll_input :: proc(r: ^Renderer) -> (input: Input) {
+renderer_poll_input :: proc(r: ^Renderer) -> (input: Input) {
 	input.screen = {f32(rl.GetScreenWidth()), f32(rl.GetScreenHeight())}
 	input.fps = int(rl.GetFPS())
 	input.mouse_delta = rl.GetMouseDelta()
@@ -57,6 +59,7 @@ poll_input :: proc(r: ^Renderer) -> (input: Input) {
 	for rk, key in RAYLIB_KEYS {
 		if rl.IsKeyPressed(rk) do input.pressed += {key}
 	}
+
 	for rb, button in RAYLIB_MOUSE_BUTTONS {
 		if rl.IsMouseButtonDown(rb) do input.mouse_down += {button}
 	}
@@ -91,6 +94,10 @@ backend_draw :: proc(b: ^Backend, f: ^Frame) {
 	}
 
 	rl.EndMode3D()
+
+	for r in f.rects {
+		rl.DrawRectangleV(r.pos, r.size, rl.Color(r.color))
+	}
 
 	for t in f.texts {
 		text := strings.clone_to_cstring(t.text, context.temp_allocator)

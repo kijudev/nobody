@@ -20,6 +20,7 @@ release cmd="solar_system":
 check:
     odin check core/sim {{ flags }} -no-entry-point
     odin check core/render {{ flags }} -no-entry-point
+    odin check core/visual {{ flags }} -no-entry-point
     for d in $(dirname cmd/*/*.odin | sort -u); do odin check "$d" {{ flags }} || exit 1; done
 
 # Clean build artifacts.
