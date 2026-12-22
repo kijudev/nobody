@@ -79,25 +79,37 @@ view_init :: proc(config := DEFAULT_VIEW_CONFIG) -> View {
 	}
 }
 
-view_update :: proc(v: ^View, input: ^render.Input, s: ^sim.Simulation) {
-	c := &v.config
-
-	if input.mouse_down != {} {
-		v.yaw -= input.mouse_delta.x * c.orbit_speed
-		v.pitch = clamp(v.pitch + input.mouse_delta.y * c.orbit_speed, -c.max_pitch, c.max_pitch)
-	}
-
-	v.distance *= math.pow(c.zoom_factor, input.wheel)
-	v.distance = clamp(v.distance, c.min_distance, c.max_distance)
-
-	if .Up in input.pressed do v.body_scale = min(v.body_scale * c.body_scale_step, c.body_scale_max)
-	if .Down in input.pressed do v.body_scale = max(v.body_scale / c.body_scale_step, c.body_scale_min)
-
-	n := s.count
-	if .Left_Bracket in input.pressed do v.follow = (v.follow + n - 1) % n
-	if .Right_Bracket in input.pressed do v.follow = (v.follow + 1) % n
-
+// Re-centres on the followed body. Call every frame, after stepping the simulation.
+view_update :: proc(v: ^View, s: ^sim.Simulation) {
 	v.origin = sim.body_pos(s, v.follow)
+}
+
+view_orbit :: proc(v: ^View, delta: [2]f32) {
+	c := &v.config
+	v.yaw -= delta.x * c.orbit_speed
+	v.pitch = clamp(v.pitch + delta.y * c.orbit_speed, -c.max_pitch, c.max_pitch)
+}
+
+// Zooms in for positive steps and out for negative ones, e.g. mouse wheel movement.
+view_zoom :: proc(v: ^View, steps: f32) {
+	c := &v.config
+	v.distance = clamp(v.distance * math.pow(c.zoom_factor, steps), c.min_distance, c.max_distance)
+}
+
+view_follow_next :: proc(v: ^View, s: ^sim.Simulation) {
+	v.follow = (v.follow + 1) % s.count
+}
+
+view_follow_prev :: proc(v: ^View, s: ^sim.Simulation) {
+	v.follow = (v.follow + s.count - 1) % s.count
+}
+
+view_grow_bodies :: proc(v: ^View) {
+	v.body_scale = min(v.body_scale * v.config.body_scale_step, v.config.body_scale_max)
+}
+
+view_shrink_bodies :: proc(v: ^View) {
+	v.body_scale = max(v.body_scale / v.config.body_scale_step, v.config.body_scale_min)
 }
 
 to_render_space :: proc(v: ^View, p: sim.Vec3) -> render.Vec3 {

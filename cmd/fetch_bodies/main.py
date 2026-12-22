@@ -5,6 +5,7 @@ State vectors come from Horizons: barycentric (500@0), ICRF, TDB, km and km/s.
 GM (km^3/s^2) and radius (km) come from the Horizons physical data header for
 the Sun, planets and moons, and from SBDB for small bodies. Bodies without a
 measured GM get `gm: null` and a `gm_estimate` from radius and assumed density.
+Well-known bodies get an approximate true `color` as [r, g, b], others `color: null`.
 """
 
 import argparse
@@ -56,6 +57,53 @@ CURATED = [
     (20174567, "Varda", 374.0, 2.45e20),
 ]
 
+# Approximate true colors for display, keyed by output name. JPL has no such data.
+COLORS = {
+    "Sun": [255, 236, 170],
+    "Mercury": [151, 151, 159],
+    "Venus": [227, 206, 155],
+    "Earth": [79, 129, 198],
+    "Mars": [193, 68, 14],
+    "Jupiter": [216, 180, 140],
+    "Saturn": [227, 208, 154],
+    "Uranus": [172, 229, 238],
+    "Neptune": [72, 115, 221],
+    "Pluto": [210, 180, 150],
+    # Moons.
+    "Moon": [190, 190, 190],
+    "Phobos": [120, 110, 100],
+    "Deimos": [150, 135, 120],
+    "Io": [235, 220, 110],
+    "Europa": [200, 180, 150],
+    "Ganymede": [160, 150, 140],
+    "Callisto": [110, 100, 90],
+    "Mimas": [180, 180, 180],
+    "Enceladus": [240, 245, 250],
+    "Tethys": [220, 220, 220],
+    "Dione": [200, 200, 200],
+    "Rhea": [190, 185, 180],
+    "Titan": [230, 170, 80],
+    "Iapetus": [160, 140, 120],
+    "Miranda": [170, 170, 170],
+    "Ariel": [190, 185, 180],
+    "Umbriel": [110, 105, 100],
+    "Titania": [180, 170, 165],
+    "Oberon": [160, 145, 135],
+    "Triton": [210, 190, 190],
+    "Charon": [150, 140, 135],
+    # Dwarf planets and large small bodies.
+    "1 Ceres": [140, 135, 130],
+    "2 Pallas": [150, 150, 155],
+    "4 Vesta": [170, 165, 160],
+    "Eris": [240, 240, 240],
+    "Haumea": [230, 230, 230],
+    "Makemake": [200, 150, 120],
+    "Gonggong": [180, 90, 70],
+    "Quaoar": [170, 110, 90],
+    "Sedna": [190, 80, 60],
+    "Orcus": [150, 150, 150],
+}
+
 # Horizons header formats vary, e.g. "GM, km^3/s^2 = ", "GM (km^3/s^2) = ",
 # "GM (planet) km^3/s^2 = ", and radii can be triaxial: "Radius (km) = 17.2x15.4x10.4".
 NUM = r"[0-9]+(?:\.[0-9]*)?(?:[eE][-+]?[0-9]+)?"
@@ -77,6 +125,7 @@ class Body:
     radius: float | None = None
     pos: list[float] | None = None
     vel: list[float] | None = None
+    color: list[int] | None = None
 
 
 # >------------------------------------------------------------------------ HTTP
@@ -248,6 +297,7 @@ def main() -> None:
     for body in bodies:
         if body.gm is None and body.radius:
             body.gm_estimate = estimate_gm(body.radius)
+        body.color = COLORS.get(body.name)
 
     output = {
         "epoch_jd_tdb": epoch,

@@ -24,6 +24,7 @@ Body_Record :: struct {
 	radius:      f64,
 	pos:         Vec3,
 	vel:         Vec3,
+	color:       Maybe(Color),
 }
 
 @(private = "file")
@@ -65,7 +66,12 @@ simulation_load_from_file :: proc(
 
 	for entry in bodies {
 		body := Body {
-			info = {label = entry.name, kind = parse_kind(entry.kind), radius = entry.radius},
+			info = {
+				label = entry.name,
+				kind = parse_kind(entry.kind),
+				radius = entry.radius,
+				color = entry.color.? or_else DEFAULT_BODY_COLOR,
+			},
 			gm = entry.gm,
 			pos = entry.pos,
 			vel = entry.vel,

@@ -7,7 +7,6 @@ Scene_Config :: struct {
 	background:     render.Color,
 	text_color:     render.Color,
 	text_dim_color: render.Color,
-	kind_colors:    [sim.Body_Kind]render.Color,
 	grid_color:     render.Color,
 	grid_slices:    int,
 	grid_spacing:   f64, // Simulation units.
@@ -27,13 +26,6 @@ DEFAULT_SCENE_CONFIG :: Scene_Config {
 	background = {10, 10, 10, 255},
 	text_color = {200, 200, 200, 255},
 	text_dim_color = {110, 110, 110, 255},
-	kind_colors = {
-		.Star = {253, 249, 0, 255},
-		.Planet = {102, 191, 255, 255},
-		.Dwarf_Planet = {255, 161, 0, 255},
-		.Moon = {200, 200, 200, 255},
-		.Small_Body = {130, 130, 130, 255},
-	},
 	grid_color = {255, 255, 255, 12},
 	grid_slices = 64,
 	grid_spacing = sim.AU,
@@ -73,6 +65,10 @@ add_grid :: proc(v: ^View, f: ^render.Frame, config := DEFAULT_SCENE_CONFIG) {
 	}
 }
 
+body_color :: proc(info: sim.Body_Info) -> render.Color {
+	return {info.color.r, info.color.g, info.color.b, 255}
+}
+
 ecliptic :: proc(v: ^View, p: [2]f64) -> render.Vec3 {
 	return to_render_space(v, {p.x, p.y * v.tilt_cos, p.y * v.tilt_sin})
 }
@@ -89,10 +85,10 @@ add_trails :: proc(
 		curr := sim.history_row(history, k)
 
 		for i in 0 ..< s.count {
-			kind := s.info[i].kind
-			if kind not_in config.trail_kinds do continue
+			info := s.info[i]
+			if info.kind not_in config.trail_kinds do continue
 
-			color := config.kind_colors[kind]
+			color := body_color(info)
 			color.a = config.trail_alpha
 			render.frame_add_line(
 				f,
@@ -118,7 +114,7 @@ add_bodies :: proc(
 			f,
 			to_render_space(v, sim.body_pos(s, i)),
 			radius,
-			config.kind_colors[info.kind],
+			body_color(info),
 		)
 	}
 }

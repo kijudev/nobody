@@ -70,10 +70,18 @@ main :: proc() {
 		input := render.renderer_poll_input(&renderer)
 
 		if .Space in input.pressed do paused = !paused
-		if .Equal in input.pressed do steps_per_frame = steps_per_frame * 2
-		if .Minus in input.pressed do steps_per_frame = max(steps_per_frame / 2, 1)
+		if .Up in input.pressed do steps_per_frame = steps_per_frame * 2
+		if .Down in input.pressed do steps_per_frame = max(steps_per_frame / 2, 1)
 		if .Right in input.pressed do dt *= 2
 		if .Left in input.pressed do dt = max(dt / 2, 1)
+
+		if .Left_Bracket in input.pressed do visual.view_follow_prev(&view, &s)
+		if .Right_Bracket in input.pressed do visual.view_follow_next(&view, &s)
+		if .Equal in input.pressed do visual.view_grow_bodies(&view)
+		if .Minus in input.pressed do visual.view_shrink_bodies(&view)
+		if input.mouse_down != {} do visual.view_orbit(&view, input.mouse_delta)
+
+		visual.view_zoom(&view, input.wheel)
 
 		if !paused {
 			for _ in 0 ..< steps_per_frame {
@@ -84,7 +92,7 @@ main :: proc() {
 			}
 		}
 
-		visual.view_update(&view, &input, &s)
+		visual.view_update(&view, &s)
 
 		frame := render.renderer_begin_frame(&renderer)
 		visual.build_frame(&view, frame, &input, &s, &history, scene_config)

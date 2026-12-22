@@ -11,6 +11,10 @@ YEAR :: 365.25 * DAY
 EPS2 :: 1e-10
 
 Vec3 :: [3]f64
+Color :: [3]u8
+
+// For bodies without a known color.
+DEFAULT_BODY_COLOR :: Color{130, 130, 130}
 
 // Number of f64 lanes processed at once by the vectorized loops.
 LANES :: 4
@@ -30,6 +34,7 @@ Body_Info :: struct {
 	label:  string,
 	kind:   Body_Kind,
 	radius: f64,
+	color:  Color,
 }
 
 // Full description of a single body, used to add it to the simulation.
@@ -58,7 +63,6 @@ Simulation :: struct {
 
 	// Bodies from `massive` onwards have no GM and do not attract others.
 	massive: int,
-
 	info:    []Body_Info,
 
 	// Time:
