@@ -79,7 +79,6 @@ view_init :: proc(config := DEFAULT_VIEW_CONFIG) -> View {
 	}
 }
 
-// Re-centres on the followed body. Call every frame, after stepping the simulation.
 view_update :: proc(v: ^View, s: ^sim.Simulation) {
 	v.origin = sim.body_pos(s, v.follow)
 }
@@ -90,7 +89,6 @@ view_orbit :: proc(v: ^View, delta: [2]f32) {
 	v.pitch = clamp(v.pitch + delta.y * c.orbit_speed, -c.max_pitch, c.max_pitch)
 }
 
-// Zooms in for positive steps and out for negative ones, e.g. mouse wheel movement.
 view_zoom :: proc(v: ^View, steps: f32) {
 	c := &v.config
 	v.distance = clamp(v.distance * math.pow(c.zoom_factor, steps), c.min_distance, c.max_distance)

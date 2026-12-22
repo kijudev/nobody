@@ -1,6 +1,7 @@
 package render
 
 import "core:math/linalg"
+import "core:strings"
 
 Vec2 :: [2]f32
 Vec3 :: [3]f32
@@ -32,9 +33,12 @@ Rect :: struct {
 	color: Color,
 }
 
+Font :: distinct u32
+DEFAULT_FONT :: Font(0)
+
 Text :: struct {
 	pos:   Vec2,
-	size:  f32,
+	font:  Font,
 	color: Color,
 	text:  string,
 }
@@ -84,8 +88,8 @@ frame_add_rect :: proc(f: ^Frame, pos, size: Vec2, color: Color) {
 	append(&f.rects, Rect{pos, size, color})
 }
 
-frame_add_text :: proc(f: ^Frame, pos: Vec2, size: f32, color: Color, text: string) {
-	append(&f.texts, Text{pos, size, color, text})
+frame_add_text :: proc(f: ^Frame, pos: Vec2, font: Font, color: Color, text: string) {
+	append(&f.texts, Text{pos, font, color, strings.clone(text, context.temp_allocator)})
 }
 
 camera_view_projection :: proc(c: Camera, aspect: f32) -> matrix[4, 4]f32 {

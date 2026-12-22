@@ -4,37 +4,35 @@ import "../render"
 import "../sim"
 
 Scene_Config :: struct {
-	background:     render.Color,
-	text_color:     render.Color,
-	text_dim_color: render.Color,
-	grid_color:     render.Color,
-	grid_slices:    int,
-	grid_spacing:   f64, // Simulation units.
-	trail_alpha:    u8,
-	trail_kinds:    bit_set[sim.Body_Kind],
+	background:   render.Color,
+	label_color:  render.Color,
+	grid_color:   render.Color,
+	grid_slices:  int,
+	grid_spacing: f64,
+	trail_alpha:  u8,
+	trail_kinds:  bit_set[sim.Body_Kind],
 
 	// The followed body is always labeled.
-	label_kinds:    bit_set[sim.Body_Kind],
-	label_size:     f32,
-	label_offset:   render.Vec2,
+	label_kinds:  bit_set[sim.Body_Kind],
+	label_font:   render.Font,
+	label_offset: render.Vec2,
 
 	// Stars ignore body_scale: the Sun is already huge and would swallow the inner planets.
-	star_scale:     f64,
+	star_scale:   f64,
 }
 
 DEFAULT_SCENE_CONFIG :: Scene_Config {
-	background = {10, 10, 10, 255},
-	text_color = {200, 200, 200, 255},
-	text_dim_color = {110, 110, 110, 255},
-	grid_color = {255, 255, 255, 12},
-	grid_slices = 64,
+	background   = {10, 10, 10, 255},
+	label_color  = {110, 110, 110, 255},
+	grid_color   = {255, 255, 255, 12},
+	grid_slices  = 64,
 	grid_spacing = sim.AU,
-	trail_alpha = 128,
-	trail_kinds = ~{.Small_Body},
-	label_kinds = ~{.Small_Body},
-	label_size = 12,
+	trail_alpha  = 128,
+	trail_kinds  = ~{.Small_Body},
+	label_kinds  = ~{.Small_Body},
+	label_font   = render.DEFAULT_FONT,
 	label_offset = {6, -6},
-	star_scale = 1.0,
+	star_scale   = 1.0,
 }
 
 build_frame :: proc(
@@ -138,8 +136,8 @@ add_labels :: proc(
 		render.frame_add_text(
 			f,
 			screen + config.label_offset,
-			config.label_size,
-			config.text_dim_color,
+			config.label_font,
+			config.label_color,
 			info.label,
 		)
 	}
