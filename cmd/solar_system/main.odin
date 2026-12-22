@@ -7,42 +7,28 @@ import "../../core/sim"
 
 // >------------------------------------------------------------------ Constants
 
-N :: 10
+// A body on a circular orbit around an earlier body in the table, or at the
+// origin when center is -1. GM in km^3/s^2, radius in km, distance in AU.
+Planet :: struct {
+	label:    string,
+	kind:     sim.Body_Kind,
+	gm:       f64,
+	radius:   f64,
+	center:   int,
+	distance: f64,
+}
 
-GM_SUN :: 132712440041.279419
-GM_MERCURY :: 22031.868551
-GM_VENUS :: 324858.592
-GM_EARTH :: 398600.435507
-GM_MOON :: 4902.800118
-GM_MARS :: 42828.375816
-GM_JUPITER :: 126712764.1
-GM_SATURN :: 37940584.8418
-GM_URANUS :: 5794556.4
-GM_NEPTUNE :: 6836527.10058
-
-DIST_MERCURY :: 0.387098 * sim.AU
-DIST_VENUS :: 0.723332 * sim.AU
-DIST_EARTH :: 1.0 * sim.AU
-DIST_MOON :: 0.00257 * sim.AU
-DIST_MARS :: 1.523679 * sim.AU
-DIST_JUPITER :: 5.20260 * sim.AU
-DIST_SATURN :: 9.5549 * sim.AU
-DIST_URANUS :: 19.2184 * sim.AU
-DIST_NEPTUNE :: 30.07 * sim.AU
-
-// Exaggerated radii in AU, indexed like the bodies in init_solar_system.
-BODY_RADII := [N]f32{0.10, 0.015, 0.025, 0.025, 0.006, 0.018, 0.08, 0.07, 0.05, 0.05}
-BODY_COLORS := [N]rl.Color {
-	rl.YELLOW,
-	rl.GRAY,
-	rl.BEIGE,
-	rl.SKYBLUE,
-	rl.LIGHTGRAY,
-	rl.RED,
-	rl.ORANGE,
-	rl.GOLD,
-	rl.SKYBLUE,
-	rl.BLUE,
+SOLAR_SYSTEM := [?]Planet {
+	{"Sun", .Star, 132712440041.279419, 695700, -1, 0},
+	{"Mercury", .Planet, 22031.868551, 2439.4, 0, 0.387098},
+	{"Venus", .Planet, 324858.592, 6051.8, 0, 0.723332},
+	{"Earth", .Planet, 398600.435507, 6371.0, 0, 1.0},
+	{"Moon", .Moon, 4902.800118, 1737.4, 3, 0.00257},
+	{"Mars", .Planet, 42828.375816, 3389.5, 0, 1.523679},
+	{"Jupiter", .Planet, 126712764.1, 69911, 0, 5.20260},
+	{"Saturn", .Planet, 37940584.8418, 58232, 0, 9.5549},
+	{"Uranus", .Planet, 5794556.4, 25362, 0, 19.2184},
+	{"Neptune", .Planet, 6836527.10058, 24622, 0, 30.07},
 }
 
 WINDOW_WIDTH :: 1280
@@ -58,37 +44,24 @@ HISTORY_CAPACITY :: 2048
 // >--------------------------------------------------------------- Solar System
 
 init_solar_system :: proc(s: ^sim.Simulation) {
-	s.labels[0] = "Sun"
-	s.labels[1] = "Mercury"
-	s.labels[2] = "Venus"
-	s.labels[3] = "Earth"
-	s.labels[4] = "Moon"
-	s.labels[5] = "Mars"
-	s.labels[6] = "Jupiter"
-	s.labels[7] = "Saturn"
-	s.labels[8] = "Uranus"
-	s.labels[9] = "Neptune"
+	sim.init(s, len(SOLAR_SYSTEM))
 
-	s.gm[0] = GM_SUN
-	s.gm[1] = GM_MERCURY
-	s.gm[2] = GM_VENUS
-	s.gm[3] = GM_EARTH
-	s.gm[4] = GM_MOON
-	s.gm[5] = GM_MARS
-	s.gm[6] = GM_JUPITER
-	s.gm[7] = GM_SATURN
-	s.gm[8] = GM_URANUS
-	s.gm[9] = GM_NEPTUNE
+	// Nominal only: the circular orbits do not match the real Solar System at any date.
+	s.epoch = sim.J2000
 
-	sim.set_circular_orbit(s, 1, 0, DIST_MERCURY, 0.0)
-	sim.set_circular_orbit(s, 2, 0, DIST_VENUS, 0.0)
-	sim.set_circular_orbit(s, 3, 0, DIST_EARTH, 0.0)
-	sim.set_circular_orbit(s, 4, 3, DIST_MOON, 0.0)
-	sim.set_circular_orbit(s, 5, 0, DIST_MARS, 0.0)
-	sim.set_circular_orbit(s, 6, 0, DIST_JUPITER, 0.0)
-	sim.set_circular_orbit(s, 7, 0, DIST_SATURN, 0.0)
-	sim.set_circular_orbit(s, 8, 0, DIST_URANUS, 0.0)
-	sim.set_circular_orbit(s, 9, 0, DIST_NEPTUNE, 0.0)
+	for planet in SOLAR_SYSTEM {
+		body := sim.Body {
+			label  = planet.label,
+			kind   = planet.kind,
+			gm     = planet.gm,
+			radius = planet.radius,
+		}
+
+		i := sim.add_body(s, body)
+		if planet.center >= 0 {
+			sim.set_circular_orbit(s, i, planet.center, planet.distance * sim.AU, 0)
+		}
+	}
 
 	sim.move_to_barycenter(s)
 	sim.compute_acc(s)
@@ -98,13 +71,11 @@ init_solar_system :: proc(s: ^sim.Simulation) {
 
 main :: proc() {
 	s: sim.Simulation
-	sim.init(&s, N)
+	init_solar_system(&s)
 	defer sim.destroy(&s)
 
-	init_solar_system(&s)
-
 	history: sim.History
-	sim.history_init(&history, HISTORY_CAPACITY, N)
+	sim.history_init(&history, HISTORY_CAPACITY, s.count)
 	defer sim.history_destroy(&history)
 
 	rl.SetConfigFlags({.WINDOW_RESIZABLE, .MSAA_4X_HINT, .VSYNC_HINT})
@@ -114,7 +85,8 @@ main :: proc() {
 	rl.SetTargetFPS(TARGET_FPS)
 
 	renderer: render.Renderer
-	render.init(&renderer, BODY_RADII[:], BODY_COLORS[:])
+	render.init(&renderer)
+	defer render.destroy(&renderer)
 
 	steps_per_frame := STEPS_PER_FRAME
 	paused := false

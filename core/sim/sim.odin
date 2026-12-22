@@ -1,7 +1,7 @@
 package sim
 
 import "core:math"
-import "core:mem"
+import "core:strings"
 
 AU :: 149597870.7
 DAY :: 86400.0
@@ -10,25 +10,53 @@ EPS2 :: 1e-10
 
 Vec3 :: [3]f64
 
+Body_Kind :: enum u8 {
+	Star,
+	Planet,
+	Dwarf_Planet,
+	Moon,
+	Small_Body,
+}
+
+// Description of a single body, used to add it to the simulation.
+Body :: struct {
+	label:  string,
+	kind:   Body_Kind,
+	gm:     f64,
+	radius: f64,
+	pos:    Vec3,
+	vel:    Vec3,
+}
+
 Simulation :: struct {
+	// Number of bodies added, at most the capacity given to init.
+	count:   int,
+
 	// Simulation:
-	pos_x:  []f64,
-	pos_y:  []f64,
-	pos_z:  []f64,
-	vel_x:  []f64,
-	vel_y:  []f64,
-	vel_z:  []f64,
-	acc_x:  []f64,
-	acc_y:  []f64,
-	acc_z:  []f64,
-	gm:     []f64,
+	pos_x:   []f64,
+	pos_y:   []f64,
+	pos_z:   []f64,
+	vel_x:   []f64,
+	vel_y:   []f64,
+	vel_z:   []f64,
+	acc_x:   []f64,
+	acc_y:   []f64,
+	acc_z:   []f64,
+	gm:      []f64,
+
+	// Bodies from `massive` onwards have no GM and do not attract others.
+	massive: int,
+
 
 	// Utils:
-	labels: []string,
+	label:   []string,
+	radius:  []f64,
+	kind:    []Body_Kind,
 
 	// Time:
-	time:   f64,
-	iter:   int,
+	epoch:   f64, // Julian Date (TDB) at which time = 0, see julian_date.
+	time:    f64, // Seconds since the epoch.
+	iter:    int, // Number of steps taken.
 }
 
 init :: proc(sim: ^Simulation, capacity: int, allocator := context.allocator) {
@@ -46,10 +74,14 @@ init :: proc(sim: ^Simulation, capacity: int, allocator := context.allocator) {
 
 	sim.gm = make([]f64, capacity, allocator)
 
-	sim.labels = make([]string, capacity, allocator)
+	sim.label = make([]string, capacity, allocator)
+	sim.radius = make([]f64, capacity, allocator)
+	sim.kind = make([]Body_Kind, capacity, allocator)
 }
 
 destroy :: proc(sim: ^Simulation, allocator := context.allocator) {
+	for label in sim.label[:sim.count] do delete(label, allocator)
+
 	delete(sim.pos_x, allocator)
 	delete(sim.pos_y, allocator)
 	delete(sim.pos_z, allocator)
@@ -64,7 +96,29 @@ destroy :: proc(sim: ^Simulation, allocator := context.allocator) {
 
 	delete(sim.gm, allocator)
 
-	delete(sim.labels, allocator)
+	delete(sim.label, allocator)
+	delete(sim.radius, allocator)
+	delete(sim.kind, allocator)
+}
+
+// Adds a body and returns its index. Massive bodies must be added before
+// massless ones, so that only the first `massive` bodies attract others.
+add_body :: proc(sim: ^Simulation, body: Body, allocator := context.allocator) -> int {
+	assert(sim.count < len(sim.gm), "simulation is full")
+	assert(body.gm == 0 || sim.massive == sim.count, "massive bodies must be added first")
+
+	i := sim.count
+	sim.count += 1
+	if body.gm > 0 do sim.massive += 1
+
+	sim.pos_x[i], sim.pos_y[i], sim.pos_z[i] = body.pos.x, body.pos.y, body.pos.z
+	sim.vel_x[i], sim.vel_y[i], sim.vel_z[i] = body.vel.x, body.vel.y, body.vel.z
+	sim.gm[i] = body.gm
+	sim.radius[i] = body.radius
+	sim.kind[i] = body.kind
+	sim.label[i] = strings.clone(body.label, allocator)
+
+	return i
 }
 
 set_circular_orbit :: proc(sim: ^Simulation, body: int, center: int, r: f64, angle: f64) {
@@ -83,9 +137,8 @@ set_circular_orbit :: proc(sim: ^Simulation, body: int, center: int, r: f64, ang
 	sim.vel_z[body] = sim.vel_z[center]
 }
 
-// Moves all bodies to the barycentric frame of reference.
 move_to_barycenter :: proc(sim: ^Simulation) {
-	n := len(sim.labels)
+	n := sim.count
 
 	total_gm: f64
 	com: Vec3
@@ -118,11 +171,7 @@ move_to_barycenter :: proc(sim: ^Simulation) {
 }
 
 compute_acc :: proc(sim: ^Simulation) {
-	n := len(sim.labels)
-
-	mem.zero_slice(sim.acc_x)
-	mem.zero_slice(sim.acc_y)
-	mem.zero_slice(sim.acc_z)
+	n := sim.count
 
 	for i in 0 ..< n {
 		pos_x := sim.pos_x[i]
@@ -130,7 +179,7 @@ compute_acc :: proc(sim: ^Simulation) {
 		pos_z := sim.pos_z[i]
 		acc_x, acc_y, acc_z: f64
 
-		for j in 0 ..< n {
+		for j in 0 ..< sim.massive {
 			dx := sim.pos_x[j] - pos_x
 			dy := sim.pos_y[j] - pos_y
 			dz := sim.pos_z[j] - pos_z
@@ -151,7 +200,7 @@ compute_acc :: proc(sim: ^Simulation) {
 }
 
 step_verlet :: proc(sim: ^Simulation, dt: f64) {
-	n := len(sim.labels)
+	n := sim.count
 	half := 0.5 * dt
 
 	for i in 0 ..< n {

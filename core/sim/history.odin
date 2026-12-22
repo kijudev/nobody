@@ -1,47 +1,46 @@
 package sim
 
+// Ring buffer of past body positions, stored as one row of `bodies` positions
+// per record.
 History :: struct {
-	head:          int,
-	time_capacity: int,
-	body_capacity: int,
-	positions:     [][]Vec3,
-	generations:   []int,
+	positions: []Vec3,
+	bodies:    int,
+	capacity:  int,
+	head:      int,
+	count:     int,
 }
 
 history_init :: proc(
 	history: ^History,
-	time_capacity: int,
-	body_capacity: int,
+	capacity: int,
+	bodies: int,
 	allocator := context.allocator,
 ) {
-	history.time_capacity = time_capacity
-	history.body_capacity = body_capacity
-
-	history.positions = make([][]Vec3, time_capacity, allocator)
-	history.generations = make([]int, time_capacity, allocator)
-
-	for i in 0 ..< time_capacity {
-		history.positions[i] = make([]Vec3, body_capacity, allocator)
+	history^ = History {
+		positions = make([]Vec3, capacity * bodies, allocator),
+		bodies    = bodies,
+		capacity  = capacity,
 	}
 }
 
 history_destroy :: proc(history: ^History, allocator := context.allocator) {
-	for i in 0 ..< history.time_capacity {
-		delete(history.positions[i], allocator)
-	}
-
 	delete(history.positions, allocator)
-	delete(history.generations, allocator)
 }
 
 history_record :: proc(history: ^History, sim: ^Simulation) {
-	n := len(sim.labels)
-	idx := history.head
+	row := history.positions[history.head * history.bodies:][:sim.count]
 
-	for i in 0 ..< n {
-		history.positions[idx][i] = {sim.pos_x[i], sim.pos_y[i], sim.pos_z[i]}
+	for &pos, i in row {
+		pos = {sim.pos_x[i], sim.pos_y[i], sim.pos_z[i]}
 	}
 
-	history.head = (history.head + 1) % history.time_capacity
-	history.generations[idx] = sim.iter
+	history.head = (history.head + 1) % history.capacity
+	history.count = min(history.count + 1, history.capacity)
+}
+
+// Returns the k-th oldest record, for k in [0, count).
+history_row :: proc(history: ^History, k: int) -> []Vec3 {
+	oldest := (history.head - history.count + history.capacity) % history.capacity
+	idx := (oldest + k) % history.capacity
+	return history.positions[idx * history.bodies:][:history.bodies]
 }

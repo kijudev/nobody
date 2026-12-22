@@ -19,6 +19,18 @@ CAMERA_ORBIT_SPEED :: 0.005
 CAMERA_ZOOM_FACTOR :: 0.9
 CAMERA_MAX_PITCH :: 1.55
 
+// Near plane follows the zoom so the followed body is never clipped; far plane covers the whole system.
+CLIP_NEAR_FACTOR :: 0.01
+CLIP_FAR :: 1000.0
+
+// vendor:raylib/rlgl links a bundled libraylib.a that the Nix Odin package doesn't ship,
+// so bind the one rlgl call we need against the system raylib instead.
+foreign import raylib "system:raylib"
+@(default_calling_convention = "c")
+foreign raylib {
+	rlSetClipPlanes :: proc(near, far: f64) ---
+}
+
 BACKGROUND_COLOR :: rl.Color{10, 10, 10, 255}
 GRID_COLOR :: rl.Color{255, 255, 255, 12}
 GRID_SLICES :: 64
@@ -31,36 +43,63 @@ HUD_SIZE :: 16
 SPHERE_RINGS :: 48
 SPHERE_SLICES :: 48
 
+// Tilt between the ICRF equator and the ecliptic at J2000 (IAU 2006).
+ECLIPTIC_OBLIQUITY :: 84381.406 / 3600.0 * math.RAD_PER_DEG
+
+// Bodies are drawn at true radius times body_scale, changed with the up/down arrows.
+BODY_SCALE :: 64.0
+BODY_SCALE_STEP :: 2.0
+BODY_SCALE_MIN :: 1.0
+BODY_SCALE_MAX :: 65536.0
+
+// Stars ignore body_scale: the Sun is already huge and would swallow the inner planets.
+STAR_SCALE :: 1.0
+
+KIND_COLORS := [sim.Body_Kind]rl.Color {
+	.Star         = rl.YELLOW,
+	.Planet       = rl.SKYBLUE,
+	.Dwarf_Planet = rl.ORANGE,
+	.Moon         = rl.LIGHTGRAY,
+	.Small_Body   = rl.GRAY,
+}
+
 Renderer :: struct {
 	camera:   rl.Camera3D,
 	yaw:      f32,
 	pitch:    f32,
 	distance: f32,
-	follow:   int,
-
-	// Visual properties per body, indexed like the simulation bodies:
-	radii:    []f32,
-	colors:   []rl.Color,
+	follow:     int,
+	sphere:     rl.Model,
+	body_scale: f64,
+	tilt_cos:   f64,
+	tilt_sin:   f64,
 }
 
-init :: proc(r: ^Renderer, radii: []f32, colors: []rl.Color) {
+init :: proc(r: ^Renderer, tilt := 0.0) {
 	r^ = Renderer {
 		camera = {up = {0, 1, 0}, fovy = CAMERA_FOVY, projection = .PERSPECTIVE},
 		yaw = CAMERA_YAW,
 		pitch = CAMERA_PITCH,
 		distance = CAMERA_DISTANCE,
-		radii = radii,
-		colors = colors,
+		body_scale = BODY_SCALE,
+		sphere = rl.LoadModelFromMesh(rl.GenMeshSphere(1, SPHERE_RINGS, SPHERE_SLICES)),
+		tilt_cos = math.cos(tilt),
+		tilt_sin = math.sin(tilt),
 	}
 }
 
-// The simulation is Z-up, raylib is Y-up.
-to_render_space :: proc(p: sim.Vec3) -> rl.Vector3 {
-	return {f32(p.x * SCALE), f32(p.z * SCALE), f32(-p.y * SCALE)}
+destroy :: proc(r: ^Renderer) {
+	rl.UnloadModel(r.sphere)
 }
 
-body_render_pos :: proc(s: ^sim.Simulation, i: int) -> rl.Vector3 {
-	return to_render_space({s.pos_x[i], s.pos_y[i], s.pos_z[i]})
+to_render_space :: proc(r: ^Renderer, p: sim.Vec3) -> rl.Vector3 {
+	y := p.y * r.tilt_cos + p.z * r.tilt_sin
+	z := p.z * r.tilt_cos - p.y * r.tilt_sin
+	return {f32(p.x * SCALE), f32(z * SCALE), f32(-y * SCALE)}
+}
+
+body_render_pos :: proc(r: ^Renderer, s: ^sim.Simulation, i: int) -> rl.Vector3 {
+	return to_render_space(r, {s.pos_x[i], s.pos_y[i], s.pos_z[i]})
 }
 
 update_camera :: proc(r: ^Renderer, s: ^sim.Simulation) {
@@ -77,7 +116,10 @@ update_camera :: proc(r: ^Renderer, s: ^sim.Simulation) {
 	r.distance *= math.pow(f32(CAMERA_ZOOM_FACTOR), rl.GetMouseWheelMove())
 	r.distance = clamp(r.distance, CAMERA_MIN_DISTANCE, CAMERA_MAX_DISTANCE)
 
-	n := len(s.labels)
+	if rl.IsKeyPressed(.UP) do r.body_scale = min(r.body_scale * BODY_SCALE_STEP, BODY_SCALE_MAX)
+	if rl.IsKeyPressed(.DOWN) do r.body_scale = max(r.body_scale / BODY_SCALE_STEP, BODY_SCALE_MIN)
+
+	n := s.count
 	if rl.IsKeyPressed(.LEFT_BRACKET) do r.follow = (r.follow + n - 1) % n
 	if rl.IsKeyPressed(.RIGHT_BRACKET) do r.follow = (r.follow + 1) % n
 
@@ -87,11 +129,10 @@ update_camera :: proc(r: ^Renderer, s: ^sim.Simulation) {
 		math.cos(r.pitch) * math.cos(r.yaw),
 	}
 
-	r.camera.target = body_render_pos(s, r.follow)
+	r.camera.target = body_render_pos(r, s, r.follow)
 	r.camera.position = r.camera.target + offset * r.distance
 }
 
-// Draws a flat grid on the ecliptic plane, like rl.DrawGrid but with a custom color.
 draw_grid :: proc() {
 	half := f32(GRID_SLICES / 2) * GRID_SPACING
 
@@ -103,62 +144,76 @@ draw_grid :: proc() {
 }
 
 draw :: proc(r: ^Renderer, s: ^sim.Simulation, history: ^sim.History) {
-	n := len(s.labels)
-
 	rl.ClearBackground(BACKGROUND_COLOR)
+
+	rlSetClipPlanes(f64(r.distance) * CLIP_NEAR_FACTOR, CLIP_FAR)
 	rl.BeginMode3D(r.camera)
 	draw_grid()
-
-	for k in 1 ..< history.time_capacity {
-		prev := (history.head + k - 1) % history.time_capacity
-		curr := (history.head + k) % history.time_capacity
-
-		if history.generations[prev] == 0 do continue
-
-		for i in 0 ..< n {
-			a := to_render_space(history.positions[prev][i])
-			b := to_render_space(history.positions[curr][i])
-			rl.DrawLine3D(a, b, rl.ColorAlpha(r.colors[i], TRAIL_ALPHA))
-		}
-	}
-
-	for i in 0 ..< n {
-		rl.DrawSphereEx(
-			body_render_pos(s, i),
-			r.radii[i],
-			SPHERE_RINGS,
-			SPHERE_SLICES,
-			r.colors[i],
-		)
-	}
-
+	draw_trails(r, s, history)
+	draw_bodies(r, s)
 	rl.EndMode3D()
 
+	draw_labels(r, s)
+}
+
+draw_trails :: proc(r: ^Renderer, s: ^sim.Simulation, history: ^sim.History) {
+	for k in 1 ..< history.count {
+		prev := sim.history_row(history, k - 1)
+		curr := sim.history_row(history, k)
+
+		for i in 0 ..< s.count {
+			if s.kind[i] == .Small_Body do continue
+
+			color := rl.ColorAlpha(KIND_COLORS[s.kind[i]], TRAIL_ALPHA)
+			rl.DrawLine3D(to_render_space(r, prev[i]), to_render_space(r, curr[i]), color)
+		}
+	}
+}
+
+draw_bodies :: proc(r: ^Renderer, s: ^sim.Simulation) {
+	for i in 0 ..< s.count {
+		scale := s.kind[i] == .Star ? STAR_SCALE : r.body_scale
+		size := f32(s.radius[i] * SCALE * scale)
+		rl.DrawModel(r.sphere, body_render_pos(r, s, i), size, KIND_COLORS[s.kind[i]])
+	}
+}
+
+draw_labels :: proc(r: ^Renderer, s: ^sim.Simulation) {
 	forward := r.camera.target - r.camera.position
 
-	for i in 0 ..< n {
-		p := body_render_pos(s, i)
-		if rl.Vector3DotProduct(forward, p - r.camera.position) <= 0 do continue
+	for i in 0 ..< s.count {
+		if s.kind[i] == .Small_Body && i != r.follow do continue
 
-		screen := rl.GetWorldToScreen(p, r.camera)
-		label := strings.clone_to_cstring(s.labels[i], context.temp_allocator)
+		pos := body_render_pos(r, s, i)
+		if rl.Vector3DotProduct(forward, pos - r.camera.position) <= 0 do continue
+
+		screen := rl.GetWorldToScreen(pos, r.camera)
+		label := strings.clone_to_cstring(s.label[i], context.temp_allocator)
 		rl.DrawText(label, i32(screen.x) + 6, i32(screen.y) - 6, LABEL_SIZE, TEXT_DIM_COLOR)
 	}
 }
 
 draw_hud :: proc(r: ^Renderer, s: ^sim.Simulation, steps_per_frame: int, paused: bool) {
+	date := sim.calendar_date(sim.julian_date(s))
+
 	status := fmt.ctprintf(
-		"%d fps   t = %.2f years   steps/frame = %d   following: %s%s",
+		"%d fps   %04d-%02d-%02d %02d:%02d TDB (+%.2f years)   steps/frame = %d   size x%.0f   following: %s%s",
 		rl.GetFPS(),
+		date.year,
+		date.month,
+		date.day,
+		date.hour,
+		date.minute,
 		s.time / sim.YEAR,
 		steps_per_frame,
-		s.labels[r.follow],
+		r.body_scale,
+		s.label[r.follow],
 		paused ? "   [PAUSED]" : "",
 	)
 
 	rl.DrawText(status, 10, 10, HUD_SIZE, TEXT_COLOR)
 	rl.DrawText(
-		"drag: orbit   wheel: zoom   [ ]: switch body   space: pause   +/-: speed",
+		"drag: orbit   wheel: zoom   [ ]: switch body   space: pause   +/-: speed   up/down: body size",
 		10,
 		rl.GetScreenHeight() - 24,
 		HUD_SIZE,
