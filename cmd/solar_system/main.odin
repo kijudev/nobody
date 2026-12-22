@@ -1,5 +1,6 @@
 package main
 
+import "core:fmt"
 import rl "vendor:raylib"
 
 import "../../core/render"
@@ -7,75 +8,43 @@ import "../../core/sim"
 
 // >------------------------------------------------------------------ Constants
 
-// A body on a circular orbit around an earlier body in the table, or at the
-// origin when center is -1. GM in km^3/s^2, radius in km, distance in AU.
-Planet :: struct {
-	label:    string,
-	kind:     sim.Body_Kind,
-	gm:       f64,
-	radius:   f64,
-	center:   int,
-	distance: f64,
-}
+// Written by cmd/fetch_bodies, relative to the project root.
+BODY_DATA_FILE_PATH :: "data/bodies.json"
 
-SOLAR_SYSTEM := [?]Planet {
-	{"Sun", .Star, 132712440041.279419, 695700, -1, 0},
-	{"Mercury", .Planet, 22031.868551, 2439.4, 0, 0.387098},
-	{"Venus", .Planet, 324858.592, 6051.8, 0, 0.723332},
-	{"Earth", .Planet, 398600.435507, 6371.0, 0, 1.0},
-	{"Moon", .Moon, 4902.800118, 1737.4, 3, 0.00257},
-	{"Mars", .Planet, 42828.375816, 3389.5, 0, 1.523679},
-	{"Jupiter", .Planet, 126712764.1, 69911, 0, 5.20260},
-	{"Saturn", .Planet, 37940584.8418, 58232, 0, 9.5549},
-	{"Uranus", .Planet, 5794556.4, 25362, 0, 19.2184},
-	{"Neptune", .Planet, 6836527.10058, 24622, 0, 30.07},
-}
+// Number of bodies to load from the file, -1 for all of them.
+BODY_LIMIT :: 128
+
+// Use radius-based GM estimates for bodies without a measured GM.
+USE_GM_ESTIMATES :: true
 
 WINDOW_WIDTH :: 1280
 WINDOW_HEIGHT :: 720
 TARGET_FPS :: 60
 
-DT :: 6.0 * 3600.0
-STEPS_PER_FRAME :: 4
-MAX_STEPS_PER_FRAME :: 4096
-RECORD_EVERY :: 4
+// Short enough for the fastest inner moons (Amalthea orbits in ~12 h).
+DT :: 600.0
+STEPS_PER_FRAME :: 64
+MAX_STEPS_PER_FRAME :: 128
+RECORD_EVERY :: 8
 HISTORY_CAPACITY :: 2048
-
-// >--------------------------------------------------------------- Solar System
-
-init_solar_system :: proc(s: ^sim.Simulation) {
-	sim.init(s, len(SOLAR_SYSTEM))
-
-	// Nominal only: the circular orbits do not match the real Solar System at any date.
-	s.epoch = sim.J2000
-
-	for planet in SOLAR_SYSTEM {
-		body := sim.Body {
-			label  = planet.label,
-			kind   = planet.kind,
-			gm     = planet.gm,
-			radius = planet.radius,
-		}
-
-		i := sim.add_body(s, body)
-		if planet.center >= 0 {
-			sim.set_circular_orbit(s, i, planet.center, planet.distance * sim.AU, 0)
-		}
-	}
-
-	sim.move_to_barycenter(s)
-	sim.compute_acc(s)
-}
 
 // >----------------------------------------------------------------------- Main
 
 main :: proc() {
 	s: sim.Simulation
-	init_solar_system(&s)
+	if err := sim.simulation_load_from_file(&s, BODY_DATA_FILE_PATH, BODY_LIMIT, USE_GM_ESTIMATES);
+	   err != nil {
+		fmt.eprintfln("failed to load %s: %v (run `just fetch` first)", BODY_DATA_FILE_PATH, err)
+		return
+	}
+
 	defer sim.destroy(&s)
 
+	n := s.count
+	fmt.printfln("loaded %d bodies (%d massive)", n, s.massive)
+
 	history: sim.History
-	sim.history_init(&history, HISTORY_CAPACITY, s.count)
+	sim.history_init(&history, HISTORY_CAPACITY, n)
 	defer sim.history_destroy(&history)
 
 	rl.SetConfigFlags({.WINDOW_RESIZABLE, .MSAA_4X_HINT, .VSYNC_HINT})
@@ -85,7 +54,7 @@ main :: proc() {
 	rl.SetTargetFPS(TARGET_FPS)
 
 	renderer: render.Renderer
-	render.init(&renderer)
+	render.init(&renderer, tilt = render.ECLIPTIC_OBLIQUITY)
 	defer render.destroy(&renderer)
 
 	steps_per_frame := STEPS_PER_FRAME

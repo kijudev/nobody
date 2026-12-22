@@ -1,7 +1,5 @@
 package sim
 
-// Ring buffer of past body positions, stored as one row of `bodies` positions
-// per record.
 History :: struct {
 	positions: []Vec3,
 	bodies:    int,
@@ -38,7 +36,6 @@ history_record :: proc(history: ^History, sim: ^Simulation) {
 	history.count = min(history.count + 1, history.capacity)
 }
 
-// Returns the k-th oldest record, for k in [0, count).
 history_row :: proc(history: ^History, k: int) -> []Vec3 {
 	oldest := (history.head - history.count + history.capacity) % history.capacity
 	idx := (oldest + k) % history.capacity

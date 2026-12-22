@@ -12,11 +12,11 @@ Load_Error :: union {
 @(private = "file")
 Body_File :: struct {
 	epoch_jd_tdb: f64,
-	bodies:       []Body_Entry,
+	bodies:       []Body_Info,
 }
 
 @(private = "file")
-Body_Entry :: struct {
+Body_Info :: struct {
 	name:        string,
 	kind:        string,
 	gm:          f64,
@@ -27,7 +27,7 @@ Body_Entry :: struct {
 }
 
 @(private = "file")
-KIND_NAMES := [Body_Kind]string {
+BODY_KIND_NAMES := [Body_Kind]string {
 	.Star         = "star",
 	.Planet       = "planet",
 	.Dwarf_Planet = "dwarf_planet",
@@ -35,7 +35,7 @@ KIND_NAMES := [Body_Kind]string {
 	.Small_Body   = "small_body",
 }
 
-load :: proc(
+simulation_load_from_file :: proc(
 	sim: ^Simulation,
 	path: string,
 	limit := -1,
@@ -47,23 +47,23 @@ load :: proc(
 	file: Body_File
 	json.unmarshal(data, &file, allocator = context.temp_allocator) or_return
 
-	entries := file.bodies
-	if limit >= 0 do entries = entries[:min(limit, len(entries))]
+	bodies := file.bodies
+	if limit >= 0 do bodies = bodies[:min(limit, len(bodies))]
 
 	if use_estimates {
-		for &entry in entries {
+		for &entry in bodies {
 			if entry.gm == 0 do entry.gm = entry.gm_estimate
 		}
 	}
 
-	slice.stable_sort_by(entries, proc(a, b: Body_Entry) -> bool {
+	slice.stable_sort_by(bodies, proc(a, b: Body_Info) -> bool {
 		return a.gm > 0 && b.gm == 0
 	})
 
-	init(sim, len(entries), allocator)
+	init(sim, len(bodies), allocator)
 	sim.epoch = file.epoch_jd_tdb
 
-	for entry in entries {
+	for entry in bodies {
 		body := Body {
 			label  = entry.name,
 			kind   = parse_kind(entry.kind),
@@ -81,6 +81,6 @@ load :: proc(
 
 @(private = "file")
 parse_kind :: proc(name: string) -> Body_Kind {
-	for kind_name, kind in KIND_NAMES do if kind_name == name do return kind
+	for kind_name, kind in BODY_KIND_NAMES do if kind_name == name do return kind
 	return .Small_Body
 }

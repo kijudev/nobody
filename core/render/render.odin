@@ -64,10 +64,10 @@ KIND_COLORS := [sim.Body_Kind]rl.Color {
 }
 
 Renderer :: struct {
-	camera:   rl.Camera3D,
-	yaw:      f32,
-	pitch:    f32,
-	distance: f32,
+	camera:     rl.Camera3D,
+	yaw:        f32,
+	pitch:      f32,
+	distance:   f32,
 	follow:     int,
 	sphere:     rl.Model,
 	body_scale: f64,
@@ -197,7 +197,7 @@ draw_hud :: proc(r: ^Renderer, s: ^sim.Simulation, steps_per_frame: int, paused:
 	date := sim.calendar_date(sim.julian_date(s))
 
 	status := fmt.ctprintf(
-		"%d fps   %04d-%02d-%02d %02d:%02d TDB (+%.2f years)   steps/frame = %d   size x%.0f   following: %s%s",
+		"%d fps\n%04d-%02d-%02d %02d:%02d TDB (+%.2f years)\nsteps/frame = %d\nsize x%.0f\nfollowing: %s%s",
 		rl.GetFPS(),
 		date.year,
 		date.month,
@@ -213,9 +213,9 @@ draw_hud :: proc(r: ^Renderer, s: ^sim.Simulation, steps_per_frame: int, paused:
 
 	rl.DrawText(status, 10, 10, HUD_SIZE, TEXT_COLOR)
 	rl.DrawText(
-		"drag: orbit   wheel: zoom   [ ]: switch body   space: pause   +/-: speed   up/down: body size",
+		"drag: orbit\nwheel: zoom\n[]: switch body\nspace: pause\n+/-: speed\nup/down: body size",
 		10,
-		rl.GetScreenHeight() - 24,
+		rl.GetScreenHeight() - 128,
 		HUD_SIZE,
 		TEXT_DIM_COLOR,
 	)
