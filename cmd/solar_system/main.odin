@@ -1,8 +1,6 @@
 package main
 
 import "core:fmt"
-import rl "vendor:raylib"
-
 import "../../core/render"
 import "../../core/sim"
 
@@ -47,23 +45,26 @@ main :: proc() {
 	sim.history_init(&history, HISTORY_CAPACITY, n)
 	defer sim.history_destroy(&history)
 
-	rl.SetConfigFlags({.WINDOW_RESIZABLE, .MSAA_4X_HINT, .VSYNC_HINT})
-	rl.InitWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "Nobody")
-	defer rl.CloseWindow()
-
-	rl.SetTargetFPS(TARGET_FPS)
-
 	renderer: render.Renderer
-	render.init(&renderer, tilt = render.ECLIPTIC_OBLIQUITY)
+	render.init(
+		&renderer,
+		"Nobody",
+		WINDOW_WIDTH,
+		WINDOW_HEIGHT,
+		TARGET_FPS,
+		tilt = render.ECLIPTIC_OBLIQUITY,
+	)
 	defer render.destroy(&renderer)
 
 	steps_per_frame := STEPS_PER_FRAME
 	paused := false
 
-	for !rl.WindowShouldClose() {
-		if rl.IsKeyPressed(.SPACE) do paused = !paused
-		if rl.IsKeyPressed(.EQUAL) do steps_per_frame = min(steps_per_frame * 2, MAX_STEPS_PER_FRAME)
-		if rl.IsKeyPressed(.MINUS) do steps_per_frame = max(steps_per_frame / 2, 1)
+	for !render.should_close(&renderer) {
+		input := render.poll_input(&renderer)
+
+		if .Space in input.pressed do paused = !paused
+		if .Equal in input.pressed do steps_per_frame = min(steps_per_frame * 2, MAX_STEPS_PER_FRAME)
+		if .Minus in input.pressed do steps_per_frame = max(steps_per_frame / 2, 1)
 
 		if !paused {
 			for _ in 0 ..< steps_per_frame {
@@ -74,12 +75,8 @@ main :: proc() {
 			}
 		}
 
-		render.update_camera(&renderer, &s)
-
-		rl.BeginDrawing()
-		render.draw(&renderer, &s, &history)
-		render.draw_hud(&renderer, &s, steps_per_frame, paused)
-		rl.EndDrawing()
+		render.update(&renderer, &input, &s)
+		render.draw(&renderer, &input, &s, &history, steps_per_frame, paused)
 
 		free_all(context.temp_allocator)
 	}
