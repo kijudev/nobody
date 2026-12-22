@@ -1,6 +1,8 @@
 package sim
 
+import "base:intrinsics"
 import "core:math"
+import "core:simd"
 import "core:strings"
 
 AU :: 149597870.7
@@ -9,6 +11,11 @@ YEAR :: 365.25 * DAY
 EPS2 :: 1e-10
 
 Vec3 :: [3]f64
+
+// Number of f64 lanes processed at once by the vectorized loops.
+LANES :: 4
+F64x :: #simd[LANES]f64
+F64x4 :: #simd[4]f64
 
 Body_Kind :: enum u8 {
 	Star,
@@ -170,33 +177,65 @@ move_to_barycenter :: proc(sim: ^Simulation) {
 	}
 }
 
+// Computes accelerations of LANES bodies at once, one body per lane, with the
+// remainder handled by compute_acc_scalar. Self-interaction needs no masking:
+// EPS2 keeps r2 non-zero and dx, dy, dz are zero, so it contributes nothing.
 compute_acc :: proc(sim: ^Simulation) {
 	n := sim.count
+	i := 0
 
-	for i in 0 ..< n {
-		pos_x := sim.pos_x[i]
-		pos_y := sim.pos_y[i]
-		pos_z := sim.pos_z[i]
-		acc_x, acc_y, acc_z: f64
+	for ; i + LANES <= n; i += LANES {
+		pos_x := intrinsics.unaligned_load(cast(^F64x)&sim.pos_x[i])
+		pos_y := intrinsics.unaligned_load(cast(^F64x)&sim.pos_y[i])
+		pos_z := intrinsics.unaligned_load(cast(^F64x)&sim.pos_z[i])
+		acc_x, acc_y, acc_z: F64x
 
 		for j in 0 ..< sim.massive {
-			dx := sim.pos_x[j] - pos_x
-			dy := sim.pos_y[j] - pos_y
-			dz := sim.pos_z[j] - pos_z
+			dx := F64x(sim.pos_x[j]) - pos_x
+			dy := F64x(sim.pos_y[j]) - pos_y
+			dz := F64x(sim.pos_z[j]) - pos_z
 
 			r2 := dx * dx + dy * dy + dz * dz + EPS2
-			invr := 1.0 / math.sqrt(r2)
-			s := sim.gm[j] * invr * invr * invr
+			invr := 1.0 / simd.sqrt(r2)
+			s := F64x(sim.gm[j]) * invr * invr * invr
 
 			acc_x += dx * s
 			acc_y += dy * s
 			acc_z += dz * s
 		}
 
-		sim.acc_x[i] = acc_x
-		sim.acc_y[i] = acc_y
-		sim.acc_z[i] = acc_z
+		intrinsics.unaligned_store(cast(^F64x)&sim.acc_x[i], acc_x)
+		intrinsics.unaligned_store(cast(^F64x)&sim.acc_y[i], acc_y)
+		intrinsics.unaligned_store(cast(^F64x)&sim.acc_z[i], acc_z)
 	}
+
+	for ; i < n; i += 1 do compute_acc_scalar(sim, i)
+}
+
+@(private = "file")
+compute_acc_scalar :: proc(sim: ^Simulation, i: int) {
+	pos_x := sim.pos_x[i]
+	pos_y := sim.pos_y[i]
+	pos_z := sim.pos_z[i]
+	acc_x, acc_y, acc_z: f64
+
+	for j in 0 ..< sim.massive {
+		dx := sim.pos_x[j] - pos_x
+		dy := sim.pos_y[j] - pos_y
+		dz := sim.pos_z[j] - pos_z
+
+		r2 := dx * dx + dy * dy + dz * dz + EPS2
+		invr := 1.0 / math.sqrt(r2)
+		s := sim.gm[j] * invr * invr * invr
+
+		acc_x += dx * s
+		acc_y += dy * s
+		acc_z += dz * s
+	}
+
+	sim.acc_x[i] = acc_x
+	sim.acc_y[i] = acc_y
+	sim.acc_z[i] = acc_z
 }
 
 step_verlet :: proc(sim: ^Simulation, dt: f64) {

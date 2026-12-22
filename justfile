@@ -14,7 +14,7 @@ build cmd="solar_system":
 # Optimised build
 release cmd="solar_system":
     @mkdir -p build
-    odin build cmd/{{ cmd }} {{ flags }} -o:speed -out:build/{{ cmd }}
+    odin build cmd/{{ cmd }} {{ flags }} -o:speed -microarch:native -out:build/{{ cmd }}
 
 # Type-check the core packages and every scenario
 check:
